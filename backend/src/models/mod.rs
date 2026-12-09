@@ -115,6 +115,14 @@ pub struct PersonalRecordRow {
     pub exercise_name: Option<String>,
 }
 
+#[derive(Debug, FromRow, Serialize)]
+pub struct ExerciseResponse {
+    pub id: Uuid,
+    pub name: String,
+    pub category: ExerciseCategory,
+    pub video_url: Option<String>,
+}
+
 #[derive(Debug, FromRow)]
 pub struct RefreshTokenRow {
     pub id: Uuid,
@@ -186,7 +194,7 @@ pub struct CreateAthleteRequest {
     pub club: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Validate)]
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct PlanItemInput {
     pub exercise_id: Uuid,
     #[validate(range(min = 1, max = 20, message = "liczba serii 1–20"))]
