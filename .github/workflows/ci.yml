@@ -60,6 +60,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v3
+      - name: Uprawnienia wrappera
+        run: chmod +x gradlew
+        working-directory: android-app
       - name: Testy jednostkowe
         run: ./gradlew :app:testDebugUnitTest
         working-directory: android-app
