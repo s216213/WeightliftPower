@@ -1,0 +1,75 @@
+name: CI — testy i build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend Rust (nightly)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - name: Format
+        run: cargo +nightly fmt --check
+        working-directory: backend
+      - name: Clippy
+        run: cargo +nightly clippy --all-targets -- -D warnings
+        working-directory: backend
+      - name: Testy
+        run: cargo +nightly test
+        working-directory: backend
+
+  web:
+    name: Web trenera (Next.js 16)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend-web/package-lock.json
+      - name: Install
+        run: npm ci
+        working-directory: frontend-web
+      - name: Lint / Typecheck
+        run: npm run build
+        working-directory: frontend-web
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8080/api/v1
+
+  android:
+    name: Android — build APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v3
+      - name: Testy jednostkowe
+        run: ./gradlew :app:testDebugUnitTest
+        working-directory: android-app
+      - name: Kompilacja APK (debug)
+        run: ./gradlew :app:assembleDebug
+        working-directory: android-app
+      - name: APK jako artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: dwuboj-debug-apk
+          path: android-app/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          if-no-files-found: error
