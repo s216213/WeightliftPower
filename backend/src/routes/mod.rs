@@ -8,7 +8,7 @@ pub mod coach;
 use crate::{AppState, error::ApiError, models::*};
 use axum::{
     Json, Router,
-    routing::{get, post, put},
+    routing::{get, post},
 };
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -31,13 +31,23 @@ pub fn api_router() -> Router<AppState> {
             "/coach/athletes",
             post(auth::create_athlete).get(coach::list_athletes),
         )
+        .route("/coach/exercises", get(coach::list_exercises))
         .route(
             "/coach/plans",
             post(coach::create_plan).get(coach::list_plans),
         )
-        .route("/coach/plans/:id", put(coach::update_plan))
-        .route("/coach/attendance", post(coach::mark_attendance))
-        .route("/coach/records", post(coach::create_record))
+        .route(
+            "/coach/plans/:id",
+            get(coach::get_plan).put(coach::update_plan),
+        )
+        .route(
+            "/coach/attendance",
+            post(coach::mark_attendance).get(coach::list_attendance),
+        )
+        .route(
+            "/coach/records",
+            post(coach::create_record).get(coach::list_records),
+        )
 }
 
 /// Walidacja DTO (`validator`) -> 400 z czytelnym komunikatem.
