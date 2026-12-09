@@ -51,6 +51,7 @@ pub enum AttendanceStatus {
 #[derive(Debug, FromRow)]
 pub struct UserRow {
     pub id: Uuid,
+    #[allow(dead_code)]
     pub email: String,
     pub password_hash: String,
     pub role: Role,
