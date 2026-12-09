@@ -3,6 +3,7 @@
 //! Brak planu -> caller zwraca {"has_plan": false} -> "Brak zajęć" w appce.
 use chrono::{NaiveDate, Timelike};
 
+#[allow(dead_code)]
 pub const NEXT_DAY_FROM_HOUR: u32 = 18;
 
 /// Twarda reguła widoczności (ARCHITEKTURA.md pkt 4):
@@ -22,6 +23,7 @@ pub fn can_view_plan_at(
     false
 }
 
+#[allow(dead_code)]
 pub fn can_view_plan(requested: NaiveDate, now: chrono::DateTime<chrono::FixedOffset>) -> bool {
     can_view_plan_at(requested, now, NEXT_DAY_FROM_HOUR)
 }
