@@ -515,7 +515,7 @@ async fn notify_plan(
         &state.pool,
         athlete_user_id,
         event,
-        &notif_title,
+        notif_title,
         &notif_body,
         json!({"plan_id": plan_id, "date": date}),
     )
