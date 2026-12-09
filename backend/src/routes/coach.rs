@@ -16,6 +16,32 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+/// GET /api/v1/coach/exercises — lista ćwiczeń z bazy (seed migracji 0003).
+/// Opcjonalny filtr ?category=snatch|... Zwraca UUID potrzebne w planach
+/// i rekordach — frontend nie musi już zgadywać UUID z mapy.
+pub async fn list_exercises(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Query(query): Query<ExerciseQuery>,
+) -> ApiResult<Json<Vec<ExerciseResponse>>> {
+    user.require_role(Role::Coach)?;
+    let rows = sqlx::query_as::<_, ExerciseResponse>(
+        "SELECT id, name, category, video_url FROM exercises \
+         WHERE ($1::exercise_category IS NULL OR category = $1) \
+         ORDER BY category, name",
+    )
+    .bind(query.category)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(ApiError::from_db)?;
+    Ok(Json(rows))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExerciseQuery {
+    pub category: Option<ExerciseCategory>,
+}
+
 /// GET /api/v1/coach/athletes — lista zawodników trenera.
 pub async fn list_athletes(
     user: AuthUser,
@@ -232,6 +258,31 @@ pub async fn update_plan(
     Ok(Json(plan))
 }
 
+/// GET /api/v1/coach/plans/:id — jeden plan trenera z pozycjami.
+/// Plan innego trenera zwraca 404 (nie zdradzamy cudzych planów).
+pub async fn get_plan(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Path(plan_id): Path<Uuid>,
+) -> ApiResult<Json<PlanResponse>> {
+    user.require_role(Role::Coach)?;
+    let owned = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM training_plans WHERE id = $1 AND coach_id = $2)",
+    )
+    .bind(plan_id)
+    .bind(user.user_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(ApiError::from_db)?;
+    if !owned {
+        return Err(ApiError::not_found("plan"));
+    }
+    let plan = fetch_plan_with_items(&state.pool, plan_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("plan"))?;
+    Ok(Json(plan))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PlanQuery {
     pub athlete_id: Option<Uuid>,
@@ -274,6 +325,73 @@ pub async fn list_plans(
         });
     }
     Ok(Json(out))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RecordQuery {
+    pub athlete_id: Option<Uuid>,
+}
+
+/// GET /api/v1/coach/records — rekordy zawodników trenera.
+/// Opcjonalny filtr ?athlete_id= (zawodnik innego trenera -> 404).
+pub async fn list_records(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Query(query): Query<RecordQuery>,
+) -> ApiResult<Json<Vec<PersonalRecordRow>>> {
+    user.require_role(Role::Coach)?;
+    if let Some(athlete_id) = query.athlete_id {
+        coach_athlete_user_id(&state.pool, user.user_id, athlete_id).await?;
+    }
+    let rows = sqlx::query_as::<_, PersonalRecordRow>(
+        "SELECT pr.id, pr.athlete_id, pr.exercise_id, pr.load_kg, pr.date, pr.source, \
+                pr.verified_by_coach, e.name AS exercise_name \
+         FROM personal_records pr \
+         JOIN exercises e ON e.id = pr.exercise_id \
+         JOIN athletes a ON a.id = pr.athlete_id \
+         WHERE a.coach_id = $1 AND ($2::uuid IS NULL OR pr.athlete_id = $2) \
+         ORDER BY pr.date DESC, pr.load_kg DESC LIMIT 200",
+    )
+    .bind(user.user_id)
+    .bind(query.athlete_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(ApiError::from_db)?;
+    Ok(Json(rows))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AttendanceQuery {
+    pub athlete_id: Option<Uuid>,
+    pub date: Option<chrono::NaiveDate>,
+}
+
+/// GET /api/v1/coach/attendance — obecności zawodników trenera.
+/// Filtry ?date= i ?athlete_id= (zawodnik innego trenera -> 404).
+pub async fn list_attendance(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Query(query): Query<AttendanceQuery>,
+) -> ApiResult<Json<Vec<AttendanceRow>>> {
+    user.require_role(Role::Coach)?;
+    if let Some(athlete_id) = query.athlete_id {
+        coach_athlete_user_id(&state.pool, user.user_id, athlete_id).await?;
+    }
+    let rows = sqlx::query_as::<_, AttendanceRow>(
+        "SELECT at.id, at.athlete_id, at.plan_id, at.date, at.status, at.marked_by, at.marked_at \
+         FROM attendance at JOIN athletes a ON a.id = at.athlete_id \
+         WHERE a.coach_id = $1 \
+           AND ($2::uuid IS NULL OR at.athlete_id = $2) \
+           AND ($3::date IS NULL OR at.date = $3) \
+         ORDER BY at.date DESC, at.marked_at DESC LIMIT 200",
+    )
+    .bind(user.user_id)
+    .bind(query.athlete_id)
+    .bind(query.date)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(ApiError::from_db)?;
+    Ok(Json(rows))
 }
 
 /// POST /api/v1/coach/attendance — oznacz obecność (upsert na dzień zawodnika).
